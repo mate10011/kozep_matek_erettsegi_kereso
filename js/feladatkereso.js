@@ -15,7 +15,7 @@
   };
   const link = (text, href) => {
     const a = el("a", "button", text);
-    a.href = href; a.target = "_blank"; a.rel = "noopener";
+    a.href = href; a.target = "_blank"; a.rel = "noopener noreferrer";
     return a;
   };
   const norm = text => String(text ?? "").toLocaleLowerCase("hu-HU").normalize("NFD").replace(/\p{M}/gu, "");
@@ -26,18 +26,19 @@
     try { localStorage.setItem(key, JSON.stringify(value)); } catch { /* privát mód */ }
   };
   function load() {
-    if (![window.TEMAKOROK, window.ERETTSEGIK, window.FELADATOK].every(Array.isArray) || !window.KERESOINDEX) {
+    if (![window.TEMAKOROK, window.ERETTSEGIK, window.FELADATOK].every(Array.isArray)) {
       throw new Error("Az adatfájlok nem töltődtek be. Ellenőrizd az adatok mappa tartalmát.");
     }
     const topicMap = new Map(window.TEMAKOROK.map(([code, main, sub]) => [code,{code,main,sub}]));
     const examMap = new Map(window.ERETTSEGIK.map((exam,i) => [exam.id,{...exam,order:i}]));
     const taskMap = new Map();
-    const tasks = window.FELADATOK.map(([examId,num,id,difficulty,codes]) => {
+    const tasks = window.FELADATOK.map(([examId,num,id,difficulty,codes,taskPage,taskY,solutionPage,solutionY]) => {
       const exam = examMap.get(examId);
       if (!exam || !Array.isArray(codes) || codes.some(code=>!topicMap.has(code))) {
         throw new Error("Ismeretlen érettségi vagy témakör: " + id);
       }
-      const task = {exam,num,id,difficulty,codes,search:norm(window.KERESOINDEX[id])};
+      const meta = [id, exam.ev, exam.idoszak, exam.tipus, num+". feladat", num<=12?"I. rész":num<=15?"II/A rész":"II/B rész", "nehézség "+difficulty, ...codes.flatMap(c=>{const t=topicMap.get(c);return [c,t.main,t.sub];})].join(" ");
+      const task = {exam,num,id,difficulty,codes,taskPage,taskY,solutionPage,solutionY,search:norm(meta)};
       if (taskMap.has(id)) throw new Error("Ismétlődő feladatazonosító: " + id);
       taskMap.set(id,task);
       return task;
@@ -70,14 +71,31 @@
   const examName = e => e.ev + " " + e.idoszak.toLocaleLowerCase("hu-HU") + " · " + examVariant(e);
   const partName = n => n<=12 ? "I. rész" : n<=15 ? "II/A rész" : "II/B rész";
   const taskTitle = t => t.exam.ev + " " + t.exam.idoszak.toLocaleLowerCase("hu-HU") + " – " + t.num + ". feladat";
-  const url = (folder, name, ext) => folder + "/" + encodeURIComponent(name) + "." + ext;
-  const pdfUrl = t => url("feladatok_pdf", t.id, "pdf");
-  const fullUrl = t => url("feladatlapok", t.exam.id, "pdf") + "#nameddest=f" + t.num;
-  const solutionUrl = t => url("utmutatok", t.exam.utmutato, "pdf") + "#nameddest=f" + t.num;
-  const pageUrl = (t,mode) => {
-    const page = (mode==="solution" ? t.exam.megoldasOldalak : t.exam.feladatOldalak)?.[t.num-1];
-    return page ? url(mode==="solution" ? "utmutatok" : "feladatlapok",mode==="solution" ? t.exam.utmutato : t.exam.id,"pdf")+"#page="+page : "";
-  };
+  // Eredeti OH PDF, nem módosított vagy saját tárhelyen tárolt dokumentum.
+  const sourceUrl = (t,mode) => mode==="solution" ? t.exam.megoldasUrl : t.exam.feladatUrl;
+  const pageNumber = (t,mode) => mode==="solution" ? t.solutionPage : t.taskPage;
+  const pageUrl = (t,mode) => sourceUrl(t,mode)+"#page="+pageNumber(t,mode);
+  const pdfUrl = (t, mode = "task") => {
+    const base = pageUrl(t, mode);
+    const y = mode === "solution" ? t.solutionY : t.taskY;
+
+    if (y == null || !Number.isFinite(y))
+        return base + "&zoom=100";
+
+    const ua = window.navigator?.userAgent || "";
+    const top = Math.max(0, 842 - y);
+
+    if (/Firefox\//i.test(ua))
+        return base + "&zoom=100,0," + Math.round(y);
+
+    if (/Chrome\/|Chromium\/|Edg\//i.test(ua))
+        return base + "&zoom=100,0," + Math.round(top * 96 / 72);
+
+    return base + "&zoom=100,0," + Math.round(top);
+};
+  function openTask(t,mode="task") {
+    window.open(pdfUrl(t,mode),"_blank","noopener,noreferrer");
+  }
 
   // A régi 3 szint helyett az új főtéma_altéma kódok.
   // A főtéma az összes hozzá tartozó altémát is lefedi.
@@ -94,15 +112,13 @@
     saveStorage(savedKey,saved);
   }
   const favorites = new Set(saved.filter(id=>taskMap.has(id)));
-  let oldView;
-  try { oldView = localStorage.getItem("erettsegiNezet"); } catch {}
   const state = {
     topics:new Set(), difficulties:new Set(), onlyFavorites:false,
-    view:readStorage("erettsegiNezetV2",oldView)==="kep" ? "kep" : "lista",
     limit:30, results:[]
   };
+  let randomTask=null;
   const topicInputs = new Map(), diffButtons = new Map(), groups = [];
-  const pageSize = () => state.view==="kep" ? 10 : 30;
+  const pageSize = () => 30;
   years.forEach(year=>{
     $("y1").add(new Option(year,year)); $("y2").add(new Option(year,year));
   });
@@ -177,7 +193,7 @@
   function filters() {
     const chips=[];
     const push=(section,text,remove)=>chips.push({section,text,remove});
-    if($("q").value.trim())push("","Szöveg: „"+$("q").value.trim()+"”",()=>$("q").value="");
+    if($("q").value.trim())push("","Keresés: „"+$("q").value.trim()+"”",()=>$("q").value="");
     if(+$("y1").value!==minYear||+$("y2").value!==maxYear)
       push("exam","Évek: "+$("y1").value+"–"+$("y2").value,()=>{$("y1").value=minYear;$("y2").value=maxYear;});
     if($("ex").value)push("exam",examName(examMap.get($("ex").value)),()=>$("ex").value="");
@@ -185,16 +201,15 @@
     if($("all").checked)push("topic","Mindegyik kijelölt témakör",()=>$("all").checked=false);
     if($("part").value)push("part",$("part").selectedOptions[0].text,()=>$("part").value="");
     for(const d of state.difficulties)push("difficulty","Nehézség: "+d,()=>state.difficulties.delete(d));
-    if(state.onlyFavorites)push("","Csak saját lista",()=>state.onlyFavorites=false);
+    if(state.onlyFavorites)push("","Csak Kedvencek",()=>state.onlyFavorites=false);
     return chips;
   }
   function syncControls() {
     for(const [code,input] of topicInputs)input.checked=state.topics.has(code);
     for(const [d,b] of diffButtons)b.setAttribute("aria-pressed",String(state.difficulties.has(d)));
     $("mine").setAttribute("aria-pressed",String(state.onlyFavorites));
-    $("mine").textContent=(state.onlyFavorites?"★":"☆")+" Saját lista ("+favorites.size+")";
-    $("vl").setAttribute("aria-pressed",String(state.view==="lista"));
-    $("vk").setAttribute("aria-pressed",String(state.view==="kep"));
+    $("mine").textContent=(state.onlyFavorites?"★":"☆")+" Kedvencek ("+favorites.size+")";
+    $("make-sheet").hidden=!state.onlyFavorites;
     const chips=filters();
     $("active").hidden=!chips.length;
     $("chips").replaceChildren(...chips.map(chip=>button(chip.text+" ×","chip",()=>{chip.remove();draw();})));
@@ -202,7 +217,9 @@
     $("fb").textContent="Szűrők"+(chips.length?" ("+chips.length+")":"");
   }
   function filteredTasks() {
-    const words=norm($("q").value).split(/\s+/).filter(Boolean);
+    const query=norm($("q").value);
+    const numberMatch=query.match(/\b(1[0-8]|[1-9])\.?\s+feladat\b/);
+    const words=(numberMatch?query.replace(numberMatch[0],""):query).split(/\s+/).filter(Boolean);
     const [from,to]=($("part").value||"1-18").split("-").map(Number);
     const chosen=[...state.topics], matchMode=$("all").checked?"every":"some";
     const results=tasks.filter(t=>
@@ -212,6 +229,7 @@
       t.num>=from && t.num<=to &&
       (!state.difficulties.size||state.difficulties.has(t.difficulty)) &&
       (!chosen.length||chosen[matchMode](code=>matchesTopic(t,code))) &&
+      (!numberMatch||t.num===+numberMatch[1]) &&
       words.every(word=>t.search.includes(word))
     );
     const newest=(a,b)=>b.exam.ev-a.exam.ev||a.exam.order-b.exam.order||a.num-b.num;
@@ -227,29 +245,18 @@
     const article=el("article","card");
     article.dataset.task=t.id;
     const header=el("div","card-head"), titleGroup=el("div");
-    const title=button(taskTitle(t),"task-title",()=>show(t,"task"));
+    const title=link(taskTitle(t)+" ↗",pdfUrl(t)); title.className="task-title";
     titleGroup.append(title,el("p","meta",examVariant(t.exam)+" · "+partName(t.num)));
     const level=el("div","level");
     level.setAttribute("aria-label","Nehézség: "+t.difficulty+" / 10");
     level.append(el("span","","Nehézség"),el("b","",t.difficulty+"/10"));
     header.append(titleGroup,level);article.append(header);
-    if(state.view==="kep"){
-      const preview=button("","image-button",()=>show(t,"task"));
-      preview.setAttribute("aria-label",taskTitle(t)+" – megnyitás");
-      const img=el("img");
-      img.alt=taskTitle(t)+" előnézete";img.loading="lazy";img.decoding="async";
-      img.addEventListener("error",()=>{img.replaceWith(el("span","image-unavailable","Az előnézet nem érhető el. Kattints a PDF megnyitásához."));});
-      img.src=url("feladatok_webp",t.id,"webp");
-      preview.append(img);article.append(preview);
-    }
     const tags=el("div","tags");
     for(const code of t.codes){
       const tag=el("span","tag",topicLabel(code));tag.title=topicFull(code);tags.append(tag);
     }
     if(t.codes.length)article.append(tags);
     const actions=el("div","card-actions");
-    const fullLink=link("Teljes feladatsor ↗",fullUrl(t));
-    fullLink.title="Ugrás a(z) "+t.num+". feladathoz a teljes PDF-ben";
     const star=button(favorites.has(t.id)?"★":"☆","favorite",()=>{
       if(favorites.has(t.id))favorites.delete(t.id);else favorites.add(t.id);
       saveStorage(savedKey,[...favorites]);
@@ -257,22 +264,40 @@
       else {
         star.textContent=favorites.has(t.id)?"★":"☆";
         star.setAttribute("aria-pressed",String(favorites.has(t.id)));
-        star.setAttribute("aria-label",favorites.has(t.id)?"Eltávolítás a saját listáról":"Hozzáadás a saját listához");
+        star.setAttribute("aria-label",favorites.has(t.id)?"Eltávolítás a kedvencekből":"Hozzáadás a kedvencekhez");
         star.title=star.getAttribute("aria-label");
         syncControls();
+        if(randomTask)renderRandom();
+        for(const c of $("list").children){if(c.dataset.task===t.id && c!==article){c.replaceWith(card(t));break;}}
       }
     });
     star.setAttribute("aria-pressed",String(favorites.has(t.id)));
-    star.setAttribute("aria-label",favorites.has(t.id)?"Eltávolítás a saját listáról":"Hozzáadás a saját listához");
+    star.setAttribute("aria-label",favorites.has(t.id)?"Eltávolítás a kedvencekből":"Hozzáadás a kedvencekhez");
     star.title=star.getAttribute("aria-label");
-    const sol=button("Megoldás","",()=>show(t,"solution"));
-    sol.title="Megoldás a(z) "+t.exam.megoldasOldalak?.[t.num-1]+". PDF-oldalon";
-    actions.append(button("Feladat megnyitása","primary",()=>show(t,"task")),sol,fullLink,star);
-    article.append(actions);return article;
+    const sol=link("Megoldás ↗",pdfUrl(t,"solution"));
+    sol.title="Javítási útmutató · "+t.solutionPage+". PDF-oldal";
+    const taskLink=link("Feladat megnyitása ↗",pdfUrl(t)); taskLink.classList.add("primary");
+    taskLink.title="Feladatlap · "+t.taskPage+". PDF-oldal";
+    actions.append(taskLink,sol,star);
+    article.append(actions);
+    const footer=el("div","pdf-pages");
+    const fallbackTask=link("Feladatlap: "+t.taskPage+". oldal",pageUrl(t,"task"));
+    fallbackTask.className="page-link";
+    const fallbackSol=link("Útmutató: "+t.solutionPage+". oldal",pageUrl(t,"solution"));
+    fallbackSol.className="page-link";
+    const full=link("Teljes feladatsor eleje ↗",sourceUrl(t,"task")); full.className="page-link";
+    const fullSol=link("Útmutató eleje ↗",sourceUrl(t,"solution")); fullSol.className="page-link";
+    footer.append(fallbackTask,fallbackSol,full,fullSol);article.append(footer);
+    return article;
+  }
+  function renderRandom() {
+    $("random-pick").hidden=!randomTask;
+    $("random-card").replaceChildren(...(randomTask?[card(randomTask)]:[]));
   }
   function draw(keep=false) {
-    if(!keep)state.limit=pageSize();
+    if(!keep){state.limit=pageSize();randomTask=null;renderRandom();}
     syncControls(); state.results=filteredTasks();
+    if(randomTask){if(!state.results.includes(randomTask))randomTask=null;renderRandom();}
     $("n").textContent=state.results.length.toLocaleString("hu-HU")+" feladat";
     $("rnd").disabled=!state.results.length;
     const visible=state.results.slice(0,state.limit);
@@ -291,42 +316,45 @@
     state.topics.clear();state.difficulties.clear();state.onlyFavorites=false;
     syncControls();searchTopics();draw();
   }
-  function show(t,mode="task"){
-    const isSolution=mode==="solution";
-    const href=isSolution?solutionUrl(t):pdfUrl(t);
-    $("dt").textContent=taskTitle(t);
-    const page=t.exam.megoldasOldalak?.[t.num-1];
-    $("doc-type").textContent=examVariant(t.exam)+(isSolution?" · Javítási útmutató"+(page?" · "+page+". PDF-oldal":""):" · Feladat");
-    $("tab").href=href;$("full-dialog").href=fullUrl(t);
-    $("fallback").hidden=!pageUrl(t,mode);
-    $("fallback").href=pageUrl(t,mode);
-    $("fallback").textContent=isSolution?"Megoldás PDF-oldala ↗":"Teljes feladatsor PDF-oldala ↗";
-    $("fallback").title="Tartalék link, ha a böngésző nem támogatja a pontos ugrópontot";
-    const iframe=$("fr").cloneNode(false);
-    iframe.title=taskTitle(t)+(isSolution?" – megoldás PDF":" – PDF");
-    iframe.src=href; $("fr").replaceWith(iframe);
-    $("sw").textContent=isSolution?"Feladat":"Megoldás";
-    $("sw").onclick=()=>show(t,isSolution?"task":"solution");
-    if(!$("dlg").open)$("dlg").showModal();
-  }
-  $("close").addEventListener("click",()=>$("dlg").close());
-  $("dlg").addEventListener("close",()=>{$("fr").src="about:blank";});
   $("q").addEventListener("input",()=>draw());
   $("y1").addEventListener("change",()=>{if(+$("y1").value>+$("y2").value)$("y2").value=$("y1").value;draw();});
   $("y2").addEventListener("change",()=>{if(+$("y2").value<+$("y1").value)$("y1").value=$("y2").value;draw();});
   ["ex","part","sort","all"].forEach(id=>$(id).addEventListener("change",()=>draw()));
   $("mine").addEventListener("click",()=>{state.onlyFavorites=!state.onlyFavorites;draw();});
+  $("make-sheet").addEventListener("click",async()=>{
+    if(!favorites.size){alert("Jelölj meg legalább egy feladatot a Kedvencek között!");return;}
+    if(favorites.size>20){alert("Csökkentsd a Kedvencekben szereplő feladatok számát 20-ra vagy kevesebbre!");return;}
+    if(location.protocol==="file:"){alert("A PDF-készítéshez ne az index.html fájlt nyisd meg közvetlenül! Indítsd el a kicsomagolt mappában a HELYI_INDITAS.bat fájlt, vagy nyisd meg a közzétett weboldalt.");return;}
+    const selected=[...favorites].map(id=>taskMap.get(id));
+    const b=$("make-sheet");
+    b.disabled=true;
+    b.textContent="Feladatlap készítése…";
+    try {
+      const {downloadWorksheet}=await import(new URL("js/feladatlap.js",document.baseURI).href);
+      await downloadWorksheet(selected,tasks,(n,total)=>{b.textContent="Feladatlap készítése… ("+n+"/"+total+")";});
+    } catch (error) {
+      alert(error.message || "Nem sikerült elkészíteni a feladatlapot. Próbáld újra később.");
+    } finally {
+      b.disabled=false;
+      b.textContent="Feladatlap készítése";
+    }
+  });
   $("reset").addEventListener("click",reset);$("reset-side").addEventListener("click",reset);
-  $("fb").addEventListener("click",()=>{
-    const open=$("side").classList.toggle("open");
+  function setMobileFilters(open) {
+    $("side").classList.toggle("open",open);
     $("fb").setAttribute("aria-expanded",String(open));
     if(open)$("side").scrollIntoView({block:"start",behavior:"smooth"});
-  });
+  }
+  $("fb").addEventListener("click",()=>setMobileFilters($("fb").getAttribute("aria-expanded")!=="true"));
+  $("close-side").addEventListener("click",()=>{setMobileFilters(false);$("fb").focus();});
+  $("apply-side").addEventListener("click",()=>{setMobileFilters(false);$("talalatok").scrollIntoView({block:"start",behavior:"smooth"});});
   $("more").addEventListener("click",()=>{state.limit+=pageSize();draw(true);});
-  function setView(view){state.view=view;saveStorage("erettsegiNezetV2",view);draw();}
-  $("vl").addEventListener("click",()=>setView("lista"));
-  $("vk").addEventListener("click",()=>setView("kep"));
-  $("rnd").addEventListener("click",()=>{if(state.results.length)show(state.results[Math.floor(Math.random()*state.results.length)]);});
+  $("rnd").addEventListener("click",()=>{
+    if(!state.results.length)return;
+    randomTask=state.results[Math.floor(Math.random()*state.results.length)];
+    renderRandom();openTask(randomTask);
+  });
+  $("clear-random").addEventListener("click",()=>{randomTask=null;renderRandom();});
   $("report").addEventListener("click",()=>{
     const href=window.BEALLITASOK?.hibaBejelentesUrl?.trim();
     if(href){

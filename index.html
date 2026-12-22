@@ -3,15 +3,11 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="description" content="Középszintű matematika érettségi feladatok keresése témakör, vizsga, nehézség és szöveg szerint.">
+  <meta name="description" content="Középszintű matematika érettségi feladatok keresése témakör, vizsga és nehézség szerint, az Oktatási Hivatal eredeti PDF-jeire mutató linkekkel.">
   <title>Matematika érettségi · Feladatkereső</title>
   <link rel="stylesheet" href="css/stilus.css">
   <script defer src="js/beallitasok.js"></script>
-  <script defer src="adatok/temakorok.js"></script>
-  <script defer src="adatok/erettsegik.js"></script>
-  <script defer src="adatok/feladatok.js"></script>
-  <script defer src="adatok/keresoindex.js"></script>
-  <script defer src="adatok/regi-azonositok.js"></script>
+  <script defer src="adatok/adatbazis.js"></script>
   <script defer src="js/feladatkereso.js"></script>
 </head>
 <body>
@@ -25,16 +21,17 @@
       <h1>Érettségi feladatkereső</h1>
       <label class="search-wrap" for="q">
         <span aria-hidden="true" class="search-icon">⌕</span>
-        <input id="q" type="search" autocomplete="off" placeholder="Keresés a feladatok szövegében (pl. kamat, derékszögű, medián)">
-        <span class="sr-only">Keresés a feladatok szövegében</span>
+        <input id="q" type="search" autocomplete="off" placeholder="Keresés témakör, év vagy feladatszám alapján…">
+        <span class="sr-only">Keresés témakör, év vagy feladatszám alapján</span>
       </label>
     </div>
   </header>
   <noscript><p class="notice">A feladatkereső működéséhez engedélyezni kell a JavaScriptet.</p></noscript>
   <p id="load-error" class="notice" role="alert" hidden></p>
   <main class="layout">
+    <button class="mobile-filters" type="button" id="fb" aria-expanded="false" aria-controls="side">Szűrők</button>
     <aside id="side" aria-label="Szűrők">
-      <div class="side-heading"><h2>Szűrők</h2><button class="text-btn" id="reset-side" type="button">Törlés</button></div>
+      <div class="side-heading"><h2>Szűrők</h2><div class="side-buttons"><button class="text-btn" id="reset-side" type="button">Törlés</button><button type="button" class="mobile-close" id="close-side">Bezárás</button></div></div>
       <details class="filter-panel" open data-section="exam">
         <summary>Érettségi</summary>
         <div class="filter-body">
@@ -74,6 +71,7 @@
           <div id="diff" aria-label="Nehézség 1-től 10-ig"></div>
         </div>
       </details>
+      <button type="button" class="primary mobile-close" id="apply-side">Találatok megjelenítése</button>
     </aside>
     <section class="results" id="talalatok" aria-labelledby="results-title">
       <div class="results-head">
@@ -81,13 +79,9 @@
           <h2 id="results-title">Feladatok</h2>
           <p id="n" role="status" aria-live="polite">Betöltés…</p>
         </div>
-        <div class="view-switch" aria-label="Nézet">
-          <button type="button" id="vl" aria-pressed="true"><span aria-hidden="true">☰</span> Lista</button>
-          <button type="button" id="vk" aria-pressed="false"><span aria-hidden="true">▧</span> Kép</button>
-        </div>
+        <span class="source-label">Forrás: <a href="https://www.oktatas.hu/" target="_blank" rel="noopener noreferrer">Oktatási Hivatal ↗</a></span>
       </div>
       <div class="toolbar">
-        <button type="button" id="fb" aria-expanded="false" aria-controls="side">Szűrők</button>
         <label for="sort" class="sr-only">Rendezés</label>
         <select id="sort">
           <option value="new">Legújabb elöl</option>
@@ -96,27 +90,18 @@
           <option value="hard">Nehezebb elöl</option>
         </select>
         <button type="button" id="rnd">⚄ Véletlen feladat</button>
-        <button type="button" id="mine" aria-pressed="false">☆ Saját lista (0)</button>
+		 <div class="favorites-actions">
+		  <button type="button" id="mine" aria-pressed="false">☆ Kedvencek (0)</button>
+		  <button type="button" id="make-sheet" class="primary" hidden>Feladatlap készítése</button>
+		</div>
       </div>
       <div id="active" class="active-filters" hidden><div id="chips"></div><button id="reset" type="button" class="text-btn">Mind törlése</button></div>
+      <section id="random-pick" class="random-pick" aria-label="Véletlenül kiválasztott feladat" hidden><div class="random-heading"><h3>Véletlenül kiválasztva</h3><button type="button" id="clear-random" class="text-btn">Bezárás</button></div><div id="random-card"></div></section>
       <div id="list"></div>
       <button id="more" class="more" type="button" hidden>Több mutatása</button>
       <p id="pagination" class="pagination" aria-live="polite"></p>
     </section>
   </main>
-  <dialog id="dlg" class="pdf-dialog" aria-labelledby="dt">
-    <div class="dialog-header">
-      <div class="dialog-text"><h2 id="dt"></h2><p id="doc-type"></p></div>
-      <button type="button" id="close" class="close-btn" aria-label="Bezárás">✕</button>
-    </div>
-    <div class="dialog-toolbar">
-      <button type="button" id="sw"></button>
-      <a id="full-dialog" class="button" target="_blank" rel="noopener">Teljes feladatsor ↗</a>
-      <a id="tab" class="button" target="_blank" rel="noopener">Megnyitás új lapon ↗</a>
-      <a id="fallback" class="button" target="_blank" rel="noopener" hidden>Ugrás az oldalra ↗</a>
-    </div>
-    <iframe id="fr" title="Feladat PDF"></iframe>
-  </dialog>
   <dialog id="report-dialog" class="small-dialog" aria-labelledby="report-title">
     <h2 id="report-title">Hiba bejelentés</h2>
     <p>A hibabejelentő oldal még nincs beállítva.</p>
