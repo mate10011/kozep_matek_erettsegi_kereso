@@ -186,26 +186,3 @@ dialog::backdrop {background:#131426a8}
 .pdf-pages {
     display: none !important;
 }
-.favorites-actions {
-    display: grid;
-    grid-template-columns: 150px 195px;
-    gap: 8px;
-}
-
-#make-sheet[hidden] {
-    display: block !important;
-    visibility: hidden;
-    pointer-events: none;
-}
-
-@media (max-width: 500px) {
-    .favorites-actions {
-        grid-column: 1 / -1;
-        grid-template-columns: 1fr 1fr;
-        gap: 6px;
-    }
-
-    .toolbar #rnd {
-        grid-column: 1 / -1;
-    }
-}

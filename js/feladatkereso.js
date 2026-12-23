@@ -209,7 +209,6 @@
     for(const [d,b] of diffButtons)b.setAttribute("aria-pressed",String(state.difficulties.has(d)));
     $("mine").setAttribute("aria-pressed",String(state.onlyFavorites));
     $("mine").textContent=(state.onlyFavorites?"★":"☆")+" Kedvencek ("+favorites.size+")";
-    $("make-sheet").hidden=!state.onlyFavorites;
     const chips=filters();
     $("active").hidden=!chips.length;
     $("chips").replaceChildren(...chips.map(chip=>button(chip.text+" ×","chip",()=>{chip.remove();draw();})));
@@ -264,7 +263,7 @@
       else {
         star.textContent=favorites.has(t.id)?"★":"☆";
         star.setAttribute("aria-pressed",String(favorites.has(t.id)));
-        star.setAttribute("aria-label",favorites.has(t.id)?"Eltávolítás a kedvencekből":"Hozzáadás a kedvencekhez");
+        star.setAttribute("aria-label",favorites.has(t.id)?"Eltávolítás a saját listáról":"Hozzáadás a saját listához");
         star.title=star.getAttribute("aria-label");
         syncControls();
         if(randomTask)renderRandom();
@@ -272,7 +271,7 @@
       }
     });
     star.setAttribute("aria-pressed",String(favorites.has(t.id)));
-    star.setAttribute("aria-label",favorites.has(t.id)?"Eltávolítás a kedvencekből":"Hozzáadás a kedvencekhez");
+    star.setAttribute("aria-label",favorites.has(t.id)?"Eltávolítás a saját listáról":"Hozzáadás a saját listához");
     star.title=star.getAttribute("aria-label");
     const sol=link("Megoldás ↗",pdfUrl(t,"solution"));
     sol.title="Javítási útmutató · "+t.solutionPage+". PDF-oldal";
@@ -321,24 +320,6 @@
   $("y2").addEventListener("change",()=>{if(+$("y2").value<+$("y1").value)$("y1").value=$("y2").value;draw();});
   ["ex","part","sort","all"].forEach(id=>$(id).addEventListener("change",()=>draw()));
   $("mine").addEventListener("click",()=>{state.onlyFavorites=!state.onlyFavorites;draw();});
-  $("make-sheet").addEventListener("click",async()=>{
-    if(!favorites.size){alert("Jelölj meg legalább egy feladatot a Kedvencek között!");return;}
-    if(favorites.size>20){alert("Csökkentsd a Kedvencekben szereplő feladatok számát 20-ra vagy kevesebbre!");return;}
-    if(location.protocol==="file:"){alert("A PDF-készítéshez ne az index.html fájlt nyisd meg közvetlenül! Indítsd el a kicsomagolt mappában a HELYI_INDITAS.bat fájlt, vagy nyisd meg a közzétett weboldalt.");return;}
-    const selected=[...favorites].map(id=>taskMap.get(id));
-    const b=$("make-sheet");
-    b.disabled=true;
-    b.textContent="Feladatlap készítése…";
-    try {
-      const {downloadWorksheet}=await import(new URL("js/feladatlap.js",document.baseURI).href);
-      await downloadWorksheet(selected,tasks,(n,total)=>{b.textContent="Feladatlap készítése… ("+n+"/"+total+")";});
-    } catch (error) {
-      alert(error.message || "Nem sikerült elkészíteni a feladatlapot. Próbáld újra később.");
-    } finally {
-      b.disabled=false;
-      b.textContent="Feladatlap készítése";
-    }
-  });
   $("reset").addEventListener("click",reset);$("reset-side").addEventListener("click",reset);
   function setMobileFilters(open) {
     $("side").classList.toggle("open",open);
